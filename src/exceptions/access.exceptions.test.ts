@@ -14,6 +14,7 @@ import {
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { AccessAudienceDeniedException } from '@/exceptions/access-audience-denied.exception.js'
 import { AccessForbiddenException } from '@/exceptions/access-forbidden.exception.js'
 import { AccessInvalidChoiceException } from '@/exceptions/access-invalid-choice.exception.js'
 import { AccessUnauthorizedException } from '@/exceptions/access-unauthorized.exception.js'
@@ -79,6 +80,18 @@ describe('access exceptions', () => {
 		expect(AccessForbiddenException.code).toBe('access.forbidden')
 	})
 
+	it('answers 403 with the stable code access.audience_denied, apart from a missing permission', () => {
+		const error = new AccessAudienceDeniedException()
+
+		expect(error).toBeInstanceOf(ForbiddenError)
+		expect(error).not.toBeInstanceOf(AccessForbiddenException)
+		expect(isAppError(error)).toBe(true)
+		expect(error.statusCode).toBe(403)
+		expect(error.code).toBe('access.audience_denied')
+		expect(error.message).toBe('You do not have access to this application.')
+		expect(AccessAudienceDeniedException.code).toBe('access.audience_denied')
+	})
+
 	it('keeps the code when a caller passes its own message', () => {
 		const error = new AccessUnauthorizedException('Session expired.')
 
@@ -102,6 +115,14 @@ describe('access exceptions on the wire', () => {
 			{
 				code: 'access.forbidden',
 				message: 'You are not authorized to perform this action.',
+				status_code: 403,
+			},
+		],
+		[
+			new AccessAudienceDeniedException(),
+			{
+				code: 'access.audience_denied',
+				message: 'You do not have access to this application.',
 				status_code: 403,
 			},
 		],

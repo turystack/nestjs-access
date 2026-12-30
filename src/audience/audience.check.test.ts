@@ -716,6 +716,62 @@ describe('audience check', () => {
 			)
 		})
 
+		it.each([
+			[
+				'of another namespace',
+				'backoffice:app.access',
+			],
+			[
+				'with no namespace',
+				'app.access',
+			],
+			[
+				'with no action, which no session could hold',
+				'console',
+			],
+			[
+				'that is empty',
+				'',
+			],
+		])(
+			'refuses to boot on an access key %s, naming the audience',
+			async (_, access) => {
+				await expect(
+					boot([], {
+						console: {
+							access,
+							clients: [
+								'console',
+							],
+							permissions: 'console',
+						},
+					}),
+				).rejects.toThrow(
+					`the \`console\` audience asks every session for \`${access}\`, which is no key of the \`console\` namespace it declares`,
+				)
+			},
+		)
+
+		it('boots on an access key of the namespace the audience declares', async () => {
+			const moduleRef = await boot(
+				[
+					MemberProfileController,
+				],
+				{
+					...AUDIENCES,
+					member: {
+						access: 'customer:app.access',
+						clients: [
+							'member_app',
+						],
+						permissions: 'customer',
+					},
+				},
+			)
+
+			await moduleRef.close()
+		})
+
 		it('refuses to boot on a guarded public audience', async () => {
 			await expect(
 				boot(

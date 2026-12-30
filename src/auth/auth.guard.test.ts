@@ -1,4 +1,4 @@
-import { Controller, type ExecutionContext } from '@nestjs/common'
+import { Controller, type ExecutionContext, Get } from '@nestjs/common'
 import { getCurrentContext, runWithContext } from '@turystack/nestjs-context'
 import { SignJWT } from 'jose'
 import {
@@ -21,6 +21,8 @@ import type {
 
 import { AuthGuard } from './auth.guard.js'
 
+import { Auth } from '@/decorators/auth.decorator.js'
+import { Public } from '@/decorators/public.decorator.js'
 import { AccessUnauthorizedException } from '@/exceptions/access-unauthorized.exception.js'
 
 const SECRET = 'test-secret-key-for-jwt-signing'
@@ -399,6 +401,258 @@ describe('AuthGuard', () => {
 				sessionId: 'ses-1',
 			})
 			expect(actor).not.toHaveProperty('kind')
+		})
+	})
+
+	describe('the key an audience asks of every session', () => {
+		@Auth()
+		@Controller('console/products')
+		class ConsoleProducts {
+			@Get()
+			list() {}
+
+			@Public()
+			@Get('sign-out')
+			signOut() {}
+		}
+
+		const KEY = 'console:app.access'
+
+		const person: AccessProfile = {
+			client: 'console',
+			organization_id: 'org-1',
+			user_id: 'user-1',
+		}
+
+		const role = (...permission_ids: string[]) => ({
+			name: 'Role',
+			permission_ids,
+			role_id: 'role-1',
+		})
+
+		async function call(
+			profile: AccessProfile,
+			{
+				access = KEY,
+				handler = 'list',
+				pending = [],
+				permissions = {},
+			}: {
+				access?: string | null
+				handler?: keyof ConsoleProducts
+				pending?: {
+					kind: string
+				}[]
+				permissions?: AccessOptions['permissions']
+			} = {},
+		) {
+			resetAccessContextPublisher()
+			const resolveRequiredActions = vi.fn().mockResolvedValue(pending)
+			const guarded = new AuthGuard(
+				{
+					audiences: {
+						console: {
+							clients: [
+								'console',
+							],
+							permissions: 'console',
+							...(access !== null && {
+								access,
+							}),
+						},
+					},
+					permissions,
+					secret: SECRET,
+				},
+				{
+					resolveProfile: async () => profile,
+				},
+				{
+					resolveRequiredActions,
+				},
+			)
+			const executionContext = createContext({
+				authorization: `Bearer ${await createToken({
+					user_id: 'user-1',
+				})}`,
+			})
+			Object.assign(executionContext, {
+				getClass: () => ConsoleProducts,
+				getHandler: () => ConsoleProducts.prototype[handler],
+			})
+
+			return runWithContext(
+				{
+					correlationId: 'req-1',
+				},
+				async () => {
+					const outcome = await guarded
+						.canActivate(executionContext)
+						.catch((error: unknown) => error)
+
+					return {
+						context: getCurrentContext(),
+						outcome,
+						resolveRequiredActions,
+						user: executionContext.request.user,
+					}
+				},
+			)
+		}
+
+		const DENIED = {
+			code: 'access.audience_denied',
+			statusCode: 403,
+		}
+
+		it('refuses a session without the key, which never becomes the actor', async () => {
+			const { context, outcome, user } = await call({
+				...person,
+				organization_role: role('console:product.read'),
+			})
+
+			expect(outcome).toMatchObject(DENIED)
+			expect(user).toBeUndefined()
+			expect(context?.actor).toBeUndefined()
+			expect(context?.tenantId).toBeUndefined()
+		})
+
+		it('asks nothing of a session on an audience that names no key', async () => {
+			const { context, outcome, user } = await call(person, {
+				access: null,
+			})
+
+			expect(outcome).toBe(true)
+			expect(user).toEqual(person)
+			expect(context?.actor?.id).toBe('user-1')
+		})
+
+		it.each([
+			[
+				'the role in the organization',
+				{
+					...person,
+					organization_role: role(KEY),
+				},
+			],
+			[
+				'the role in the workspace the session acts in',
+				{
+					...person,
+					workspace_id: 'ws-1',
+					workspace_role: {
+						...role(KEY),
+						workspace_id: 'ws-1',
+					},
+				},
+			],
+			[
+				"the person's own grants, in no organization",
+				{
+					...person,
+					organization_id: null,
+					permission_ids: [
+						KEY,
+					],
+				},
+			],
+		])('admits the key held by %s', async (_, profile) => {
+			const { context, outcome, user } = await call(profile)
+
+			expect(outcome).toBe(true)
+			expect(user).toEqual(profile)
+			expect(context?.actor?.id).toBe('user-1')
+		})
+
+		it('reads the role the session acts with, as @ACL does: in a workspace, never the one of the organization', async () => {
+			const { outcome } = await call({
+				...person,
+				organization_role: role(KEY),
+				workspace_id: 'ws-1',
+				workspace_role: {
+					...role('console:product.read'),
+					workspace_id: 'ws-1',
+				},
+			})
+
+			expect(outcome).toMatchObject(DENIED)
+		})
+
+		it('expands a `manage` into the key when the catalog lists it, as @ACL does', async () => {
+			const manager = {
+				...person,
+				organization_role: role('console:manage'),
+			}
+
+			expect(
+				(
+					await call(manager, {
+						permissions: {
+							console: [
+								'app.access',
+							],
+						},
+					})
+				).outcome,
+			).toBe(true)
+			expect((await call(manager)).outcome).toMatchObject(DENIED)
+		})
+
+		it('still answers 401 to a session of another client, key or no key', async () => {
+			for (const organization_role of [
+				role(),
+				role(KEY),
+			]) {
+				const { outcome } = await call({
+					...person,
+					client: 'checkout',
+					organization_role,
+				})
+
+				expect(outcome).toBeInstanceOf(AccessUnauthorizedException)
+			}
+		})
+
+		it('comes before a pending step, which is not even resolved', async () => {
+			const { outcome, resolveRequiredActions } = await call(person, {
+				pending: [
+					{
+						kind: 'accept_terms',
+					},
+				],
+			})
+
+			expect(outcome).toMatchObject(DENIED)
+			expect(resolveRequiredActions).not.toHaveBeenCalled()
+		})
+
+		it('leaves the pending step to a session with the key', async () => {
+			const { outcome } = await call(
+				{
+					...person,
+					organization_role: role(KEY),
+				},
+				{
+					pending: [
+						{
+							kind: 'accept_terms',
+						},
+					],
+				},
+			)
+
+			expect(outcome).toMatchObject({
+				code: 'access.required_action',
+			})
+		})
+
+		it('never refuses a @Public() route of an @Auth() controller', async () => {
+			const { outcome, user } = await call(person, {
+				handler: 'signOut',
+			})
+
+			expect(outcome).toBe(true)
+			expect(user).toEqual(person)
 		})
 	})
 })

@@ -134,6 +134,37 @@ operation, what its guards may answer. Nobody lists them in `@Route`:
   on the request's body, so the route lists it;
 - `@Public()` alone → neither: no guard runs, so an invalid token is not read.
 
+An audience with an `access` key also answers `403 access.audience_denied` on
+every route that authenticates (see below). The documents do not derive that one:
+a route that wants it published lists `AccessAudienceDeniedException`.
+
+## The key that opens an audience
+
+`access` names the key every session needs to use an audience at all. A person
+with a valid session and no business in that app is refused on every route:
+
+```ts
+AccessModule.register({
+  audiences: {
+    console: {
+      access: 'console:app.access',
+      clients: ['console'],
+      permissions: 'console',
+    },
+  },
+  // ...
+})
+```
+
+- Without the key → `403 access.audience_denied`, before any pending step. A
+  session of another client is still `401 access.unauthorized`.
+- The key comes from the same roles and grants `@ACL` reads, and must be of the
+  audience's `permissions` namespace, or the application refuses to boot.
+- `@Public()` routes and the visitors of `@OptionalAuth()` are not affected.
+- A sign-in asks the same question before it opens a session:
+  `admitsAudience(options, 'console', profile)`, with the options injected by
+  `ACCESS_OPTIONS`.
+
 ## A route that serves visitors and signed-in people
 
 `@OptionalAuth()`, with `@ACL` or `@Auth()`, lets in a request that carries no

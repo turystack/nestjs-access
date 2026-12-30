@@ -325,6 +325,51 @@ describe('@OptionalAuth', () => {
 		})
 	})
 
+	describe('on an audience that asks a key of every session', () => {
+		const options: AccessOptions = {
+			...OPTIONS,
+			audiences: {
+				member: {
+					access: 'customer:app.access',
+					clients: [
+						'member_app',
+					],
+					permissions: 'customer',
+				},
+			},
+		}
+
+		it('still lets a visitor in', async () => {
+			await expect(
+				call(
+					{},
+					{
+						options,
+					},
+				),
+			).resolves.toMatchObject({
+				allowed: true,
+				profile: undefined,
+			})
+		})
+
+		it('refuses a session without the key, never a visitor', async () => {
+			await expect(
+				call(
+					{
+						authorization: `Bearer ${await tokenOf()}`,
+					},
+					{
+						options,
+					},
+				),
+			).rejects.toMatchObject({
+				code: 'access.audience_denied',
+				statusCode: 403,
+			})
+		})
+	})
+
 	it('still refuses a signed-in person without the key', async () => {
 		await expect(
 			call(

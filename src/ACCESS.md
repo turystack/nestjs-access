@@ -101,7 +101,7 @@ export class AppModule {}
 | `cookiePerClient` | `boolean` | No | Read `<cookieName>_<client>` for the clients of the request's audience. Default `false` |
 | `accessExpiresIn` | `string` | No | Access token TTL (`s/m/h/d` units). Default `15m` |
 | `refreshExpiresIn` | `string` | No | Refresh token TTL. Default `7d` |
-| `audiences` | `Record<string, { permissions: string; clients: string[] } \| { public: true }>` | No | Every audience, its permission namespace and clients, or that it is public — checked at boot and on each request (see *Audiences*) |
+| `audiences` | `Record<string, { permissions: string; clients: string[]; access?: string } \| { public: true }>` | No | Every audience, its permission namespace, clients and access key, or that it is public — checked at boot and on each request (see *Audiences*) |
 | `profileSchema` | `{ parse(profile: unknown): AccessProfileIds }` | No | Validates and types the profile's ids once per request, right after the resolver — a Zod object over `user_id`, `organization_id`, `session_id`. What it returns is laid over the profile; a profile it refuses is `401 access.unauthorized` (see *A typed profile*) |
 | `organizationRequiredError` | `() => Error` | No | The error a route declared with `requireOrganization` throws for a profile that acts for no organization. Default `AccessForbiddenException` |
 
@@ -196,6 +196,7 @@ carries no credential. What the request sends decides:
 | The request | The answer |
 | --- | --- |
 | no credential | the handler runs, `@AuthenticatedProfile()` is `undefined`, no key is checked |
+| a valid token without the key the audience's `access` names | `403 access.audience_denied`, never a visitor |
 | a valid token | the same as without `@OptionalAuth()`: `@ACL`, the audience and the pending steps hold |
 | an expired, invalid or revoked token, or one of another audience's client | `401 access.unauthorized`, never a visitor |
 
@@ -290,7 +291,7 @@ AccessModule.register((config) => ({
   profileResolver: ProfileResolverService,
   audiences: {
     auth: { public: true },                                             // sign-in itself
-    console: { clients: ['console'], permissions: 'console' },
+    console: { access: 'console:app.access', clients: ['console'], permissions: 'console' },
     management: { clients: ['management_app'], permissions: 'console' }, // same keys, not the same sessions
     checkout: { clients: ['checkout'], permissions: 'customer' },
     member: { clients: ['member_app'], permissions: 'customer' },
@@ -312,6 +313,27 @@ Routes a controller inherits are read, and a controller with several paths is he
 `operator: true` marks the audience whose sessions act as the platform's operator (the backoffice). Authentication publishes who acts into the operation's context (`@turystack/nestjs-context`): the actor's `id`, `organizationId`, `locale`, the `sessionId` and `client` of the verified token, and `kind: 'operator'` on such an audience (absent elsewhere: a user). Every event published after carries them in its actor block (`@turystack/nestjs-events`), and an audit trail records `actor_kind` from it — never from what the request sends.
 
 `clients` binds a token to its audience, and it is required on every audience with a namespace — one that names no client stops the boot. The resolver puts the client the sign-in was made through in `AccessProfile.client`, and the authentication guard answers `401 access.unauthorized` to a session of another client, or to a token with no session: the token is no session of this app, and the remedy is the app signing in through its own client, which it already does on a 401. A 403 would leave it on a "no permission" screen it cannot leave. A client with no OAuth registration yet may be named; nothing reaches the audience until it exists.
+
+`access` names the key every session needs to use the audience at all, whatever it does there. A person may hold a valid session of the right client and still have no business in the app; without the key, every route that authenticates (`@ACL` or `@Auth()`) answers `403 access.audience_denied`:
+
+- after the client: a session of another client is still `401`;
+- before the pending steps: nobody is asked to finish a setup in an app that does not open for them;
+- the key is read as `@ACL` reads one — the role the session acts with plus the person's own `permission_ids`, a `manage` expanded by the catalog in `permissions` — so in a workspace session the role held there must carry it;
+- the refused session is neither `request.user` nor the actor of the operation's context;
+- a `@Public()` route is never refused for it, and a visitor of an `@OptionalAuth()` route still passes; a session without the key is refused there too;
+- a key outside the audience's namespace, or with no action, stops the boot. Absent, nothing is asked.
+
+A sign-in asks the same question before it opens the session, with the profile it resolved and the module's options:
+
+```ts
+constructor(@Inject(ACCESS_OPTIONS) private readonly access: AccessOptions) {}
+
+if (!admitsAudience(this.access, 'console', profile)) {
+  throw new AccessAudienceDeniedException()
+}
+```
+
+It answers for the key alone, and `true` for an audience that names none or is not declared.
 
 The audience of a request is the segment right after the version (`/api/v1/<audience>/…`), never any segment of the path: a parameter that spells another audience does not move the request.
 
@@ -495,10 +517,11 @@ async setUpOrganization(@AuthenticatedProfile() profile: AccessProfile, @Body() 
 |---|---|---|---|
 | `AccessUnauthorizedException` | 401 | `access.unauthorized` | Missing/invalid/expired token, unresolvable profile |
 | `AccessForbiddenException` | 403 | `access.forbidden` | Permission check failed |
+| `AccessAudienceDeniedException` | 403 | `access.audience_denied` | A session without the key the audience's `access` asks of everyone (see *Audiences and their permission namespace*) |
 | `AccessInvalidChoiceException` (a `ValidationError`) | 400 | `validation.invalid_payload` | A `byQuery` route got a value its map does not name; `errors[]` in the body, as the query schema answers (see *A route that serves several actions*) |
 | `RequiredActionError` (`@turystack/exceptions`) | 403 | `access.required_action` | A pending step blocks the route (see *Required actions*); `required_actions` in the body |
 
-Both are `AppError`s from `@turystack/exceptions` (`UnauthorizedError` /
+The first three are `AppError`s from `@turystack/exceptions` (`UnauthorizedError` /
 `ForbiddenError`), not Nest `HttpException`s. The global `AppErrorTransform`
 that `Server.create` (`@turystack/nestjs-server`) installs serializes them as
 `{ status_code, code, message }` — e.g.

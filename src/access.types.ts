@@ -288,6 +288,14 @@ export type AccessAudience =
 			clients: readonly string[]
 			permissions: string
 			/**
+			 * The key every session needs to use the audience at all
+			 * (`console:app.access`), of the namespace `permissions` declares.
+			 * A session without it is refused with `403 access.audience_denied`
+			 * on every route that authenticates, before any pending step; a
+			 * `@Public()` route is not. Absent, the clients alone decide.
+			 */
+			access?: string
+			/**
 			 * A session on this audience acts as the platform's operator (the
 			 * backoffice): the context's actor gets `kind: 'operator'`, and an
 			 * audit trail records `actor_kind = 'operator'` instead of `user`.

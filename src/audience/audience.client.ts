@@ -1,6 +1,12 @@
 import type { Type } from '@nestjs/common'
 
-import type { AccessAudiences, AccessProfile } from '@/access.types.js'
+import type {
+	AccessAudiences,
+	AccessOptions,
+	AccessProfile,
+} from '@/access.types.js'
+
+import { holdsPermission } from '@/acl/acl.abilities.js'
 
 /** Nest's own metadata key for `@Controller`'s path. */
 const PATH_METADATA = 'path'
@@ -42,17 +48,27 @@ export function requestAudience(
 		return controllerAudiences[0]
 	}
 
-	const segments = (requestPath.split('?')[0] ?? '').split('/')
+	// The router matches a path in any case, and so does this: an audience left
+	// unread would skip the check of its clients.
+	const served = new Map(
+		controllerAudiences.map((audience) => [
+			audience.toLowerCase(),
+			audience,
+		]),
+	)
+	const segments = (requestPath.split('?')[0] ?? '').toLowerCase().split('/')
 	const version = segments.findIndex((segment) => /^v\d+$/u.test(segment))
 	const afterVersion = version === -1 ? undefined : segments[version + 1]
 	const versioned =
-		afterVersion !== undefined && controllerAudiences.includes(afterVersion)
+		afterVersion === undefined ? undefined : served.get(afterVersion)
 
-	if (versioned) {
-		return afterVersion
+	if (versioned !== undefined) {
+		return versioned
 	}
 
-	return segments.find((segment) => controllerAudiences.includes(segment))
+	const named = segments.find((segment) => served.has(segment))
+
+	return named === undefined ? undefined : served.get(named)
 }
 
 /** The clients whose sessions an audience serves; none for a public or undeclared one. */
@@ -86,6 +102,27 @@ export function refusesClient(
 	}
 
 	return profile.client === undefined || !clients.includes(profile.client)
+}
+
+/**
+ * Whether the person holds the key the audience asks of every session
+ * (`access`); always, where it names none. The guard asks it on each request,
+ * and a sign-in asks it with the profile it resolved, before it opens a
+ * session the guard would refuse. The client is `refusesClient`'s to check.
+ */
+export function admitsAudience(
+	options: Pick<AccessOptions, 'audiences' | 'permissions'>,
+	audience: string | undefined,
+	profile: AccessProfile,
+): boolean {
+	const { audiences, permissions } = options
+	const declared =
+		audiences && audience !== undefined && Object.hasOwn(audiences, audience)
+			? audiences[audience]
+			: undefined
+	const access = declared && 'clients' in declared ? declared.access : undefined
+
+	return access === undefined || holdsPermission(profile, access, permissions)
 }
 
 /** Whether a session on the audience acts as the platform's operator. */

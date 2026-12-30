@@ -113,6 +113,29 @@ export function audienceViolations(
 	})
 }
 
+/**
+ * Every audience whose `access` is no key of the namespace it declares, one
+ * sentence each: no session of the audience could hold it by its own roles,
+ * so the audience would refuse everyone.
+ */
+export function audienceAccessViolations(audiences: AccessAudiences): string[] {
+	return Object.entries(audiences).flatMap(([audience, declared]) => {
+		if (!('clients' in declared) || declared.access === undefined) {
+			return []
+		}
+
+		const { access, permissions } = declared
+		const isKey =
+			namespaceOf(access) === permissions && Boolean(access.split(':')[1])
+
+		return isKey
+			? []
+			: [
+					`the \`${audience}\` audience asks every session for \`${access}\`, which is no key of the \`${permissions}\` namespace it declares`,
+				]
+	})
+}
+
 function hasAuthGuard(target: object): boolean {
 	const guards = (Reflect.getMetadata(GUARDS_METADATA, target) ??
 		[]) as unknown[]
@@ -268,10 +291,11 @@ export function optionalAuthViolations(metatype: Type): string[] {
 /**
  * Holds the application's controllers to the audiences `AccessModule`
  * declares, once every module is built: an undeclared audience, a route with
- * neither `@ACL` nor `@Public()`, a key outside its audience's namespace or a
- * guard on a public audience stops the boot with every finding named. Before
- * that, and with no `audiences` too, an `@ACL` map that picks no key and an
- * `@OptionalAuth()` its route contradicts do.
+ * neither `@ACL` nor `@Public()`, a key outside its audience's namespace (the
+ * audience's own `access` included) or a guard on a public audience stops the
+ * boot with every finding named. Before that, and with no `audiences` too, an
+ * `@ACL` map that picks no key and an `@OptionalAuth()` its route contradicts
+ * do.
  */
 @Injectable()
 export class AccessAudienceCheck implements OnApplicationBootstrap {
@@ -325,6 +349,17 @@ export class AccessAudienceCheck implements OnApplicationBootstrap {
 
 		if (!audiences) {
 			return
+		}
+
+		const strayAccessKeys = audienceAccessViolations(audiences)
+
+		if (strayAccessKeys.length > 0) {
+			throw new Error(
+				[
+					'[AccessModule] audiences whose access key is not of their namespace:',
+					...strayAccessKeys.map((violation) => `  ${violation}`),
+				].join('\n'),
+			)
 		}
 
 		const violations = audienceViolations(

@@ -20,6 +20,7 @@ import type {
 } from '@/access.types.js'
 
 import {
+	admitsAudience,
 	audiencesOfController,
 	clientsOf,
 	isOperatorAudience,
@@ -28,6 +29,7 @@ import {
 } from '@/audience/audience.client.js'
 import { isOptionalAuthRoute } from '@/auth/optional-auth.js'
 import { carriesSession, readAccessToken } from '@/auth/token-source.js'
+import { AccessAudienceDeniedException } from '@/exceptions/access-audience-denied.exception.js'
 import { AccessUnauthorizedException } from '@/exceptions/access-unauthorized.exception.js'
 import {
 	assertNoBlockingRequiredActions,
@@ -123,6 +125,16 @@ export class AuthGuard implements CanActivate {
 		// app signs in through its own client, as it does when one expires.
 		if (refusesClient(this.options.audiences, audience, profile)) {
 			throw new AccessUnauthorizedException()
+		}
+
+		// Before the profile is anyone's to read: a refused session never
+		// becomes the request's user nor the context's actor.
+		const isDenied =
+			!isPublicRoute(context) &&
+			!admitsAudience(this.options, audience, profile)
+
+		if (isDenied) {
+			throw new AccessAudienceDeniedException()
 		}
 
 		request.user = profile
