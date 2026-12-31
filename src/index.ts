@@ -71,7 +71,6 @@ export {
 export { OptionalAuth } from '@/decorators/optional-auth.decorator.js'
 export { Public } from '@/decorators/public.decorator.js'
 export { RequiredActions } from '@/decorators/required-actions.decorator.js'
-export { AccessAudienceDeniedException } from '@/exceptions/access-audience-denied.exception.js'
 export { AccessForbiddenException } from '@/exceptions/access-forbidden.exception.js'
 export { AccessInvalidChoiceException } from '@/exceptions/access-invalid-choice.exception.js'
 export { AccessUnauthorizedException } from '@/exceptions/access-unauthorized.exception.js'

@@ -29,7 +29,7 @@ import {
 } from '@/audience/audience.client.js'
 import { isOptionalAuthRoute } from '@/auth/optional-auth.js'
 import { carriesSession, readAccessToken } from '@/auth/token-source.js'
-import { AccessAudienceDeniedException } from '@/exceptions/access-audience-denied.exception.js'
+import { AccessForbiddenException } from '@/exceptions/access-forbidden.exception.js'
 import { AccessUnauthorizedException } from '@/exceptions/access-unauthorized.exception.js'
 import {
 	assertNoBlockingRequiredActions,
@@ -134,7 +134,7 @@ export class AuthGuard implements CanActivate {
 			!admitsAudience(this.options, audience, profile)
 
 		if (isDenied) {
-			throw new AccessAudienceDeniedException()
+			throw new AccessForbiddenException()
 		}
 
 		request.user = profile

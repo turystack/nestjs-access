@@ -134,9 +134,9 @@ operation, what its guards may answer. Nobody lists them in `@Route`:
   on the request's body, so the route lists it;
 - `@Public()` alone → neither: no guard runs, so an invalid token is not read.
 
-An audience with an `access` key also answers `403 access.audience_denied` on
-every route that authenticates (see below). The documents do not derive that one:
-a route that wants it published lists `AccessAudienceDeniedException`.
+An audience with an `access` key (see below) refuses with the same
+`403 access.forbidden`, which every `@ACL` route already declares. A `@Public()`
+route beside `@Auth()` is never refused for the key, so it declares no 403.
 
 ## The key that opens an audience
 
@@ -156,7 +156,7 @@ AccessModule.register({
 })
 ```
 
-- Without the key → `403 access.audience_denied`, before any pending step. A
+- Without the key → `403 access.forbidden`, before any pending step. A
   session of another client is still `401 access.unauthorized`.
 - The key comes from the same roles and grants `@ACL` reads, and must be of the
   audience's `permissions` namespace, or the application refuses to boot.

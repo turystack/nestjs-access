@@ -364,7 +364,7 @@ describe('@OptionalAuth', () => {
 					},
 				),
 			).rejects.toMatchObject({
-				code: 'access.audience_denied',
+				code: 'access.forbidden',
 				statusCode: 403,
 			})
 		})

@@ -501,7 +501,7 @@ describe('AuthGuard', () => {
 		}
 
 		const DENIED = {
-			code: 'access.audience_denied',
+			code: 'access.forbidden',
 			statusCode: 403,
 		}
 

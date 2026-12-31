@@ -196,7 +196,7 @@ carries no credential. What the request sends decides:
 | The request | The answer |
 | --- | --- |
 | no credential | the handler runs, `@AuthenticatedProfile()` is `undefined`, no key is checked |
-| a valid token without the key the audience's `access` names | `403 access.audience_denied`, never a visitor |
+| a valid token without the key the audience's `access` names | `403 access.forbidden`, never a visitor |
 | a valid token | the same as without `@OptionalAuth()`: `@ACL`, the audience and the pending steps hold |
 | an expired, invalid or revoked token, or one of another audience's client | `401 access.unauthorized`, never a visitor |
 
@@ -314,7 +314,7 @@ Routes a controller inherits are read, and a controller with several paths is he
 
 `clients` binds a token to its audience, and it is required on every audience with a namespace — one that names no client stops the boot. The resolver puts the client the sign-in was made through in `AccessProfile.client`, and the authentication guard answers `401 access.unauthorized` to a session of another client, or to a token with no session: the token is no session of this app, and the remedy is the app signing in through its own client, which it already does on a 401. A 403 would leave it on a "no permission" screen it cannot leave. A client with no OAuth registration yet may be named; nothing reaches the audience until it exists.
 
-`access` names the key every session needs to use the audience at all, whatever it does there. A person may hold a valid session of the right client and still have no business in the app; without the key, every route that authenticates (`@ACL` or `@Auth()`) answers `403 access.audience_denied`:
+`access` names the key every session needs to use the audience at all, whatever it does there. A person may hold a valid session of the right client and still have no business in the app; without the key, every route that authenticates (`@ACL` or `@Auth()`) answers `403 access.forbidden`:
 
 - after the client: a session of another client is still `401`;
 - before the pending steps: nobody is asked to finish a setup in an app that does not open for them;
@@ -329,7 +329,7 @@ A sign-in asks the same question before it opens the session, with the profile i
 constructor(@Inject(ACCESS_OPTIONS) private readonly access: AccessOptions) {}
 
 if (!admitsAudience(this.access, 'console', profile)) {
-  throw new AccessAudienceDeniedException()
+  throw new AccessForbiddenException()
 }
 ```
 
@@ -516,12 +516,11 @@ async setUpOrganization(@AuthenticatedProfile() profile: AccessProfile, @Body() 
 | Exception | HTTP | `code` | When |
 |---|---|---|---|
 | `AccessUnauthorizedException` | 401 | `access.unauthorized` | Missing/invalid/expired token, unresolvable profile |
-| `AccessForbiddenException` | 403 | `access.forbidden` | Permission check failed |
-| `AccessAudienceDeniedException` | 403 | `access.audience_denied` | A session without the key the audience's `access` asks of everyone (see *Audiences and their permission namespace*) |
+| `AccessForbiddenException` | 403 | `access.forbidden` | Permission check failed, or a session without the key the audience's `access` asks of everyone (see *Audiences and their permission namespace*) |
 | `AccessInvalidChoiceException` (a `ValidationError`) | 400 | `validation.invalid_payload` | A `byQuery` route got a value its map does not name; `errors[]` in the body, as the query schema answers (see *A route that serves several actions*) |
 | `RequiredActionError` (`@turystack/exceptions`) | 403 | `access.required_action` | A pending step blocks the route (see *Required actions*); `required_actions` in the body |
 
-The first three are `AppError`s from `@turystack/exceptions` (`UnauthorizedError` /
+The first two are `AppError`s from `@turystack/exceptions` (`UnauthorizedError` /
 `ForbiddenError`), not Nest `HttpException`s. The global `AppErrorTransform`
 that `Server.create` (`@turystack/nestjs-server`) installs serializes them as
 `{ status_code, code, message }` — e.g.

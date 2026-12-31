@@ -290,7 +290,7 @@ export type AccessAudience =
 			/**
 			 * The key every session needs to use the audience at all
 			 * (`console:app.access`), of the namespace `permissions` declares.
-			 * A session without it is refused with `403 access.audience_denied`
+			 * A session without it is refused with `403 access.forbidden`
 			 * on every route that authenticates, before any pending step; a
 			 * `@Public()` route is not. Absent, the clients alone decide.
 			 */
